@@ -51,23 +51,34 @@ router.post("/", protect, async (req, res) => {
   }
 });
 
-// @route   GET /api/expenses
-// @desc    Get all expenses (with optional category filter)
+// @route   GET /api/expenses?page=1&limit=20&category=Food
+// @desc    Get one page of the user's expenses, newest first
 // @access  Private
 router.get("/", protect, async (req, res) => {
   try {
     const { category } = req.query;
 
+    // page defaults to 1, limit defaults to 20 and is capped at 100
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = (page - 1) * limit;
+
     const filter = { userId: req.user.id };
-    if (category) {
+    if (typeof category === "string" && category) {
       filter.category = category;
     }
 
-    const expenses = await Expense.find(filter).sort({ date: -1 });
+    const [expenses, total] = await Promise.all([
+      Expense.find(filter).sort({ date: -1 }).skip(skip).limit(limit),
+      Expense.countDocuments(filter),
+    ]);
 
     res.status(200).json({
-      count: expenses.length,
       expenses,
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit),
     });
   } catch (error) {
     sendError(res, error);
