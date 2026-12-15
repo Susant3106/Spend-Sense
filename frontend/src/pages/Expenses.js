@@ -3,6 +3,7 @@ import API from "../api/axios";
 import { toast } from "react-toastify";
 
 const CATEGORIES = ["Food","Transport","Shopping","Bills","Health","Entertainment","Other"];
+const PAGE_SIZE = 10;
 
 const emptyForm = { title: "", amount: "", category: "Food", date: "", description: "" };
 
@@ -12,12 +13,25 @@ const Expenses = () => {
   const [editId, setEditId] = useState(null);
   const [filterCategory, setFilterCategory] = useState("");
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
   const fetchExpenses = async () => {
     try {
-      const url = filterCategory ? `/expenses?category=${filterCategory}` : "/expenses";
-      const { data } = await API.get(url);
+      const params = new URLSearchParams({ page, limit: PAGE_SIZE });
+      if (filterCategory) params.set("category", filterCategory);
+      const { data } = await API.get(`/expenses?${params.toString()}`);
+
+      // the last item on a page was deleted: go back to the previous page
+      if (data.expenses.length === 0 && data.page > 1) {
+        setPage(data.pages || 1);
+        return;
+      }
+
       setExpenses(data.expenses);
+      setPages(data.pages);
+      setTotal(data.total);
     } catch (err) {
       toast.error("Failed to fetch expenses");
     } finally {
@@ -26,7 +40,7 @@ const Expenses = () => {
   };
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-useEffect(() => { fetchExpenses(); }, [filterCategory]);
+  useEffect(() => { fetchExpenses(); }, [filterCategory, page]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -39,12 +53,15 @@ useEffect(() => { fetchExpenses(); }, [filterCategory]);
         await API.put(`/expenses/${editId}`, form);
         toast.success("Expense updated!");
         setEditId(null);
+        fetchExpenses();
       } else {
         await API.post("/expenses", form);
         toast.success("Expense added!");
+        // newest expenses are on page 1
+        if (page !== 1) setPage(1);
+        else fetchExpenses();
       }
       setForm(emptyForm);
-      fetchExpenses();
     } catch (err) {
       toast.error(err.response?.data?.message || "Something went wrong");
     }
@@ -69,6 +86,11 @@ useEffect(() => { fetchExpenses(); }, [filterCategory]);
     } catch (err) {
       toast.error("Delete failed");
     }
+  };
+
+  const handleFilterChange = (e) => {
+    setFilterCategory(e.target.value);
+    setPage(1);
   };
 
   return (
@@ -105,7 +127,7 @@ useEffect(() => { fetchExpenses(); }, [filterCategory]);
       <div style={styles.filterRow}>
         <h3 style={styles.heading}>📋 All Expenses</h3>
         <select style={styles.filter} value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}>
+          onChange={handleFilterChange}>
           <option value="">All Categories</option>
           {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
         </select>
@@ -135,6 +157,27 @@ useEffect(() => { fetchExpenses(); }, [filterCategory]);
               </span>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Pagination */}
+      {!loading && total > 0 && (
+        <div style={styles.pageRow}>
+          <button
+            style={{ ...styles.pageBtn, opacity: page <= 1 ? 0.5 : 1 }}
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+          >
+            ← Previous
+          </button>
+          <span>Page {page} of {pages} ({total} expenses)</span>
+          <button
+            style={{ ...styles.pageBtn, opacity: page >= pages ? 0.5 : 1 }}
+            disabled={page >= pages}
+            onClick={() => setPage(page + 1)}
+          >
+            Next →
+          </button>
         </div>
       )}
     </div>
@@ -179,6 +222,14 @@ const styles = {
   },
   editBtn: { background: "none", border: "none", cursor: "pointer", fontSize: "18px", marginRight: "8px" },
   deleteBtn: { background: "none", border: "none", cursor: "pointer", fontSize: "18px" },
+  pageRow: {
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+    marginTop: "16px", color: "#1a1a2e",
+  },
+  pageBtn: {
+    padding: "8px 16px", backgroundColor: "#1a1a2e", color: "white",
+    border: "none", borderRadius: "8px", cursor: "pointer",
+  },
 };
 
 export default Expenses;
