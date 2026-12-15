@@ -17,7 +17,7 @@ const Navbar = () => {
         <div style={styles.links}>
           <Link to="/dashboard" style={styles.link}>Dashboard</Link>
           <Link to="/expenses" style={styles.link}>Expenses</Link>
-          <Link to="/reports" style={styles.link}>Reports</Link>
+          <Link to="/budgets" style={styles.link}>Budgets</Link><Link to="/reports" style={styles.link}>Reports</Link>
           <span style={styles.user}>👤 {user.name}</span>
           <button onClick={handleLogout} style={styles.btn}>Logout</button>
         </div>
