@@ -1,7 +1,30 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 const Expense = require("../models/Expense");
 const protect = require("../middleware/auth");
+
+// Only these fields may be set by the client
+const ALLOWED_FIELDS = ["title", "amount", "category", "date", "description"];
+
+// Copy only allowlisted fields from the request body
+const pickAllowed = (body) => {
+  const picked = {};
+  for (const key of ALLOWED_FIELDS) {
+    if (body[key] !== undefined) {
+      picked[key] = body[key];
+    }
+  }
+  return picked;
+};
+
+// Bad input gets a 400, anything else is a 500
+const sendError = (res, error) => {
+  if (error.name === "ValidationError" || error.name === "CastError") {
+    return res.status(400).json({ message: error.message });
+  }
+  return res.status(500).json({ message: "Server error" });
+};
 
 // @route   POST /api/expenses
 // @desc    Add a new expense
@@ -24,7 +47,7 @@ router.post("/", protect, async (req, res) => {
       expense,
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -47,37 +70,41 @@ router.get("/", protect, async (req, res) => {
       expenses,
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
 // @route   PUT /api/expenses/:id
-// @desc    Update an expense
+// @desc    Update an expense (allowlisted fields only)
 // @access  Private
 router.put("/:id", protect, async (req, res) => {
   try {
-    const expense = await Expense.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: "Expense not found" });
+    }
+
+    const updates = pickAllowed(req.body);
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ message: "No valid fields to update" });
+    }
+
+    // ownership check and update in a single query
+    const expense = await Expense.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user.id },
+      updates,
+      { new: true, runValidators: true }
+    );
 
     if (!expense) {
       return res.status(404).json({ message: "Expense not found" });
     }
 
-    if (expense.userId.toString() !== req.user.id) {
-      return res.status(401).json({ message: "Not authorized" });
-    }
-
-    const updatedExpense = await Expense.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true }
-    );
-
     res.status(200).json({
       message: "Expense updated successfully",
-      expense: updatedExpense,
+      expense,
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -86,21 +113,22 @@ router.put("/:id", protect, async (req, res) => {
 // @access  Private
 router.delete("/:id", protect, async (req, res) => {
   try {
-    const expense = await Expense.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ message: "Expense not found" });
+    }
+
+    const expense = await Expense.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.user.id,
+    });
 
     if (!expense) {
       return res.status(404).json({ message: "Expense not found" });
     }
 
-    if (expense.userId.toString() !== req.user.id) {
-      return res.status(401).json({ message: "Not authorized" });
-    }
-
-    await expense.deleteOne();
-
     res.status(200).json({ message: "Expense deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -110,7 +138,7 @@ router.delete("/:id", protect, async (req, res) => {
 router.get("/summary/monthly", protect, async (req, res) => {
   try {
     const summary = await Expense.aggregate([
-      { $match: { userId: require("mongoose").Types.ObjectId.createFromHexString(req.user.id) } },
+      { $match: { userId: mongoose.Types.ObjectId.createFromHexString(req.user.id) } },
       {
         $group: {
           _id: {
@@ -139,7 +167,7 @@ router.get("/summary/monthly", protect, async (req, res) => {
 
     res.status(200).json({ summary: formatted });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -151,7 +179,7 @@ router.get("/summary/category", protect, async (req, res) => {
     const { month, year } = req.query;
 
     const matchFilter = {
-      userId: require("mongoose").Types.ObjectId.createFromHexString(req.user.id),
+      userId: mongoose.Types.ObjectId.createFromHexString(req.user.id),
     };
 
     if (month && year) {
@@ -181,7 +209,7 @@ router.get("/summary/category", protect, async (req, res) => {
 
     res.status(200).json({ summary: formatted });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    sendError(res, error);
   }
 });
 
