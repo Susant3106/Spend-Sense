@@ -44,7 +44,7 @@ const Register = () => {
           />
           <input
             style={styles.input} type="password"
-            name="password" placeholder="Password (min 6 chars)"
+            name="password" placeholder="Password (min 8 chars)"
             value={form.password} onChange={handleChange} required
           />
           <button style={styles.btn} type="submit" disabled={loading}>
