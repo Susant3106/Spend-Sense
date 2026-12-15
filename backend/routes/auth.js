@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { validateRegister, validateLogin } = require("../middleware/validateAuth");
 
 // Helper — generate JWT token
 const generateToken = (userId) => {
@@ -14,11 +15,11 @@ const generateToken = (userId) => {
 // @route   POST /api/auth/register
 // @desc    Register a new user
 // @access  Public
-router.post("/register", async (req, res) => {
+router.post("/register", validateRegister, async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    // Check if user already exists
+    // Check if user already exists (email is already lowercased by validateRegister)
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: "Email already registered" });
@@ -45,14 +46,19 @@ router.post("/register", async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    // two requests registering the same email at the same moment
+    if (error.code === 11000) {
+      return res.status(400).json({ message: "Email already registered" });
+    }
+    console.error("Register error:", error.message);
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 // @route   POST /api/auth/login
 // @desc    Login user and return token
 // @access  Public
-router.post("/login", async (req, res) => {
+router.post("/login", validateLogin, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -78,7 +84,8 @@ router.post("/login", async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error", error: error.message });
+    console.error("Login error:", error.message);
+    res.status(500).json({ message: "Server error" });
   }
 });
 
