@@ -1,171 +1,97 @@
-# Spend Sense 💸
+# Spend Sense
 
-Spend Sense is a full-stack expense-tracking web application that helps users record, manage, and review their personal expenses. Users can create an account, securely log in, manage expense records, and view spending summaries through charts and reports.
+A full-stack expense tracker. Users register, log in, record expenses by category, set monthly budgets per category, and see spending summaries as charts. Every request is scoped to the signed-in user.
+
+**Live demo:** https://spendsense-iota-three.vercel.app
+**API health check:** https://spendsense-api-48xp.onrender.com/health
+
+![App screenshot](docs/screenshot.png)
+
+## Tech stack
+
+- **Frontend:** React (Create React App), React Router, Axios, Chart.js (react-chartjs-2)
+- **Backend:** Node.js, Express 5, MongoDB Atlas (Mongoose 9)
+- **Auth:** JWT, bcryptjs, input validation on register and login
+- **Tests:** Jest, Supertest, mongodb-memory-server (10 tests)
+- **Hosting:** Vercel (frontend), Render (backend), MongoDB Atlas (database)
 
 ## Features
 
-- **User authentication:** Register and log in with email and password.
-- **Password security:** Passwords are hashed using `bcryptjs`.
-- **JWT authentication:** Protected API endpoints use JSON Web Tokens.
-- **Expense management:** Add, view, update, and delete expenses.
-- **Expense categories:** Organize spending into Food, Transport, Shopping, Bills, Health, Entertainment, and Other.
-- **Expense filtering:** Filter expenses by category.
-- **Reports and analytics:** View monthly spending and category-wise breakdowns using charts.
-- **User-specific data:** Expenses are associated with the logged-in user.
+- Register and log in with email and password (passwords hashed with bcrypt, JWT for sessions)
+- Add, edit and delete expenses with categories, a category filter and pagination
+- Monthly totals and per-category totals, computed in MongoDB with aggregation pipelines
+- Bar chart (monthly trend) and pie chart (categories) on the Reports page
+- Monthly budgets per category with spent, remaining, percent used and an over-budget flag
 
-## Tech Stack
+## Security and data safety
 
-### Frontend
-- React
-- React Router
-- Axios
-- Chart.js and react-chartjs-2
-- React Toastify
+- Every query includes the signed-in user's ID. Another user's expense or budget returns 404, the same as an ID that does not exist.
+- Expense updates accept only five fields (title, amount, category, date, description). A client cannot change `userId` or anything else.
+- Register and login validate input (valid email, password of 8 to 72 characters, name length) and return clean 400 errors. Duplicate emails are rejected in any letter case.
+- Update and delete check ownership and apply the change in a single database query.
 
-### Backend
-- Node.js
-- Express.js
-- MongoDB with Mongoose
-- JSON Web Token (JWT)
-- bcryptjs
-- dotenv
-- CORS
+## Benchmark: expense history query
 
-## Project Structure
+Query: the 20 newest expenses of one user, `find({ userId }).sort({ date: -1 }).limit(20)`. Data: 50,000 expenses (10 users x 5,000), MongoDB Atlas free tier. Measured with `explain("executionStats")`, median of runs 2 to 4 (the first run is a warm-up).
 
-```text
-Spend-Sense/
-├── backend/
-│   ├── config/
-│   │   └── db.js
-│   ├── middleware/
-│   │   └── auth.js
-│   ├── models/
-│   │   ├── Expense.js
-│   │   └── User.js
-│   ├── routes/
-│   │   ├── auth.js
-│   │   └── expenses.js
-│   ├── server.js
-│   └── package.json
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   └── package.json
-└── .gitignore
+| | Before | After |
+|---|---|---|
+| Index | none (only `_id`) | compound `{ userId: 1, date: -1 }` |
+| Scan type | COLLSCAN | IXSCAN |
+| Documents examined | 50,000 | 20 |
+| Server execution time | 37 ms | under 1 ms (reported as 0 ms) |
+
+MongoDB reports whole milliseconds, so "0 ms" means under one millisecond. Timings on a shared free-tier cluster vary from run to run. The drop in documents examined is the more reliable number. The live database also holds this benchmark data under test accounts with `@bench.test` emails.
+
+Reproduce it with the scripts in `backend/scripts`:
+
+```bash
+cd backend
+node scripts/seed.js      # creates 50,000 test expenses (refuses to run unless the database is named "spendsense")
+node scripts/explain.js   # prints scan type, documents examined and execution time
 ```
 
-## Getting Started
+## API overview
 
-Follow these steps to run Spend Sense locally.
+All routes except register, login and health need `Authorization: Bearer <token>`.
 
-### Prerequisites
+| Method and path | Purpose |
+|---|---|
+| `POST /api/auth/register`, `POST /api/auth/login` | Create an account, get a token |
+| `GET /api/expenses?page=1&limit=20&category=Food` | One page of expenses, newest first. Returns `{ expenses, page, limit, total, pages }`. Limit is capped at 100. |
+| `POST /api/expenses`, `PUT /api/expenses/:id`, `DELETE /api/expenses/:id` | Add, update (allowlisted fields) and delete |
+| `GET /api/expenses/summary/monthly`, `GET /api/expenses/summary/category` | Aggregated totals |
+| `GET /api/budgets?month=12&year=2026` | Budgets with spent and remaining for a month (default: current month) |
+| `PUT /api/budgets`, `DELETE /api/budgets/:category` | Set or remove a monthly limit |
 
-Install the following:
+## Run it locally
 
-- [Node.js and npm](https://nodejs.org/)
-- [MongoDB Atlas](https://www.mongodb.com/atlas) account or a local MongoDB instance
-- Git (optional, for cloning the repository)
-
-### 1. Clone the repository
+You need Node 18 or newer and a MongoDB Atlas connection string.
 
 ```bash
 git clone https://github.com/Susant3106/Spend-Sense.git
 cd Spend-Sense
-```
 
-### 2. Configure the backend
-
-Open a terminal in the backend directory:
-
-```bash
+# backend
 cd backend
 npm install
-```
+cp .env.example .env        # then fill in MONGO_URI and JWT_SECRET
+npm run dev                 # http://localhost:5000
 
-Create a `.env` file inside the `backend` folder:
-
-```env
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_long_random_secret
-PORT=5000
-```
-
-Replace the example values with your own MongoDB connection string and a strong JWT secret. **Do not commit or share your `.env` file.**
-
-Start the backend development server:
-
-```bash
-npm run dev
-```
-
-The API will run at `http://localhost:5000` by default.
-
-### 3. Configure the frontend
-
-Open a second terminal from the project root:
-
-```bash
+# frontend (new terminal)
 cd frontend
 npm install
-npm start
+cp .env.example .env        # REACT_APP_API_URL, leave as is for local development
+npm start                   # http://localhost:3000
 ```
 
-The React development server will usually open at `http://localhost:3000`.
+Run the tests with `cd backend && npm test`. They use an in-memory MongoDB and need no keys. The first run downloads a MongoDB binary.
 
-The frontend's Axios configuration currently points to:
+## Known limitations
 
-```text
-http://localhost:5000/api
-```
-
-Make sure the backend is running on that address, or update the API base URL in `frontend/src/api/axios.js` if your backend uses a different address.
-
-## API Overview
-
-The backend base URL is `http://localhost:5000/api`.
-
-### Authentication
-
-| Method | Endpoint | Description | Access |
-|---|---|---|---|
-| POST | `/auth/register` | Register a new user | Public |
-| POST | `/auth/login` | Log in and receive a JWT | Public |
-
-### Expenses
-
-Include the JWT in the request header for protected routes:
-
-```http
-Authorization: Bearer YOUR_JWT_TOKEN
-```
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/expenses` | Create an expense |
-| GET | `/expenses` | Get the logged-in user's expenses |
-| GET | `/expenses?category=Food` | Filter expenses by category |
-| PUT | `/expenses/:id` | Update an expense |
-| DELETE | `/expenses/:id` | Delete an expense |
-| GET | `/expenses/summary/monthly` | Get monthly spending summary |
-| GET | `/expenses/summary/category` | Get category-wise spending summary |
-
-## Security Notes
-
-- Keep `.env` files and credentials out of version control.
-- Use your own MongoDB connection string and JWT secret.
-- Never publish real database passwords, tokens, or API secrets in a public repository.
-
-## Future Improvements
-
-Potential enhancements include deployment, automated tests, budget limits, recurring expenses, and downloadable reports.
-
-## Author
-
-**Susant Kumar**
-
-GitHub: [@Susant3106](https://github.com/Susant3106)
-
----
-
-If you find this project useful, feel free to star the repository!
+- **Free-tier hosting:** the Render server sleeps when idle, so the first request after a quiet period can take up to a minute.
+- **No rate limiting** on the login and register routes yet, and no email verification or password reset.
+- **Token storage:** the JWT is kept in the browser's localStorage and lasts 7 days with no revocation. An XSS bug would expose it.
+- **Pagination uses skip and limit**, which gets slower on very deep pages. Cursor-based pagination would fix that.
+- **Budgets are per calendar month (UTC)** with no rollover, and there are no alerts or notifications.
+- **The summary endpoints aggregate every expense a user has.** That is fine at this scale but is not paginated.
