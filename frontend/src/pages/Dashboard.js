@@ -4,7 +4,8 @@ import { useAuth } from "../context/AuthContext";
 
 const Dashboard = () => {
   const { user } = useAuth();
-  const [expenses, setExpenses] = useState([]);
+  const [recent, setRecent] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [summary, setSummary] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -12,10 +13,11 @@ const Dashboard = () => {
     const fetchData = async () => {
       try {
         const [expRes, sumRes] = await Promise.all([
-          API.get("/expenses"),
+          API.get("/expenses?limit=5"),
           API.get("/expenses/summary/category"),
         ]);
-        setExpenses(expRes.data.expenses);
+        setRecent(expRes.data.expenses);
+        setTotalCount(expRes.data.total);
         setSummary(sumRes.data.summary);
       } catch (err) {
         console.error(err);
@@ -26,7 +28,8 @@ const Dashboard = () => {
     fetchData();
   }, []);
 
-  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+  // total spent comes from the database summary, not from the paginated list
+  const total = summary.reduce((sum, item) => sum + item.totalAmount, 0);
 
   if (loading) return <h3 style={{ textAlign: "center", marginTop: "40px" }}>Loading...</h3>;
 
@@ -42,7 +45,7 @@ const Dashboard = () => {
         </div>
         <div style={{ ...styles.card, backgroundColor: "#1a1a2e" }}>
           <h4>Transactions</h4>
-          <h2>{expenses.length}</h2>
+          <h2>{totalCount}</h2>
         </div>
         <div style={{ ...styles.card, backgroundColor: "#16213e" }}>
           <h4>Categories Used</h4>
@@ -76,7 +79,7 @@ const Dashboard = () => {
           <span>Date</span>
           <span>Amount</span>
         </div>
-        {expenses.slice(0, 5).map((exp) => (
+        {recent.map((exp) => (
           <div key={exp._id} style={styles.tableRow}>
             <span>{exp.title}</span>
             <span>{exp.category}</span>

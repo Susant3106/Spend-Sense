@@ -43,4 +43,7 @@ const expenseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Compound index: serves "this user's expenses, newest first" without scanning every expense
+expenseSchema.index({ userId: 1, date: -1 });
+
 module.exports = mongoose.model("Expense", expenseSchema);
