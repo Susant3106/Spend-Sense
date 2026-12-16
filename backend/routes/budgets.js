@@ -82,7 +82,7 @@ router.put("/", protect, async (req, res) => {
     const budget = await Budget.findOneAndUpdate(
       { userId: req.user.id, category },
       { monthlyLimit: limit },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
 
     res.status(200).json({ message: "Budget saved", budget });

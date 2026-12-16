@@ -103,7 +103,7 @@ router.put("/:id", protect, async (req, res) => {
     const expense = await Expense.findOneAndUpdate(
       { _id: req.params.id, userId: req.user.id },
       updates,
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!expense) {
